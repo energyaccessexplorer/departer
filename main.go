@@ -43,15 +43,31 @@ var (
 )
 
 func _check(w http.ResponseWriter, r *http.Request) {
-	var i struct {
-		Role string `json:"role"`
+	c, err := auth_check(r, roles)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
 	}
-	srv.JWT_JSON(r, &i)
 
-	io.WriteString(w, i.Role)
+	granted := ""
+	if roles := c.roles(); len(roles) > 0 {
+		granted = roles[0]
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{
+		"role":  granted,
+		"user":  c.user(),
+		"email": c.Email,
+	})
 }
 
 func _build(w http.ResponseWriter, r *http.Request) {
+	if _, err := auth_check(r, roles); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+
 	var p = payload{}
 
 	err := json.NewDecoder(r.Body).Decode(&p)
@@ -98,6 +114,10 @@ func system_check() {
 		panic("Public key file does not exist")
 	}
 
+	if err := auth_setup(pubkeyfile); err != nil {
+		panic(err)
+	}
+
 	fmt.Printf("Public key: %s\n", pubkeyfile)
 
 	_, err = os.Stat(script)
@@ -138,8 +158,8 @@ func main() {
 	system_check()
 
 	routes := []srv.Route{
-		{"/build", roles, H{"POST": _build}},
-		{"/check", roles, H{"GET": _check}},
+		{Path: "/build", Roles: nil, Methods: H{"POST": _build}},
+		{Path: "/check", Roles: nil, Methods: H{"GET": _check}},
 	}
 
 	srv.Run(socket, routes, pubkeyfile)

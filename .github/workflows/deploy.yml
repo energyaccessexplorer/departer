@@ -1,0 +1,43 @@
+# Runs the makefile's `deploy` target: rsync the source to eae-paver, then
+# stop, install and restart its systemd service over SSH.
+name: DEPLOY
+
+on:
+  push:
+    branches: [ trunk ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install bmake
+        run: sudo apt-get install -y bmake
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H ${{ vars.PAVER_SERVER_HOST }} >> ~/.ssh/known_hosts 2>/dev/null || true
+          cat <<- EOF >> ~/.ssh/config
+          	Host eae-paver
+          		HostName ${{ vars.PAVER_SERVER_HOST }}
+          		User ${{ vars.PAVER_SERVER_USER }}
+          		IdentityFile ~/.ssh/deploy_key
+          		StrictHostKeyChecking no
+          	Host ${{ vars.PAVER_SERVER_HOST }}
+          		HostName ${{ vars.PAVER_SERVER_HOST }}
+          		User ${{ vars.PAVER_SERVER_USER }}
+          		IdentityFile ~/.ssh/deploy_key
+          		StrictHostKeyChecking no
+          EOF
+
+      - name: Deploy (rsync + remote install + restart)
+        run: |
+          bmake deploy
+        env:
+          DEPARTER_SERVER: ${{ vars.PAVER_SERVER_USER }}@${{ vars.PAVER_SERVER_HOST }}
+          DEPARTER_WORKSPACE: ${{ vars.DEPARTER_WORKSPACE }}
