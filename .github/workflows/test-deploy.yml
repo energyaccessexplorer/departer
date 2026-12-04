@@ -1,0 +1,56 @@
+# Builds a per-ticket departer binary and POSTs it to the orchestrator, which
+# installs and restarts that ticket's instance. No production host is used.
+name: TEST DEPLOY
+
+on:
+  push:
+    branches: [ '**', '!trunk', '!production' ]
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Parse ticket tag from commit message
+        id: ticket
+        run: |
+          MSG=${{ toJSON(github.event.head_commit.message) }}
+          if [[ "$MSG" =~ \[Tests\ ([A-Z]+-[0-9]+)\] ]]; then
+            echo "id=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "matched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "matched=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ticket.outputs.matched == 'true'
+
+      - uses: actions/setup-go@v5
+        if: steps.ticket.outputs.matched == 'true'
+        with:
+          go-version: 'stable'
+
+      - name: Build
+        if: steps.ticket.outputs.matched == 'true'
+        run: |
+          go build -ldflags "-s -X main.COMMIT_SHA=${GITHUB_SHA:0:7}" -o departer .
+
+      - name: Deploy through the staging orchestrator
+        if: steps.ticket.outputs.matched == 'true'
+        run: |
+          curl --fail --silent --show-error \
+            -X POST \
+            -H "Authorization: Bearer ${{ secrets.DEPARTER_DEPLOY_TOKEN }}" \
+            --data-binary @departer \
+            "https://${{ vars.DEPARTER_SERVER_HOST }}/deploy/${{ steps.ticket.outputs.id }}/departer"
+
+      - name: Verify the running departer is this commit
+        if: steps.ticket.outputs.matched == 'true'
+        run: |
+          for i in $(seq 1 15); do
+            got=$(curl -fsS "https://${{ vars.DEPARTER_SERVER_HOST }}/${{ steps.ticket.outputs.id }}/departer/commit" || true)
+            [ "$got" = "${GITHUB_SHA:0:7}" ] && exit 0
+            sleep 2
+          done
+          echo "expected ${GITHUB_SHA:0:7}, got '$got'" >&2
+          exit 1

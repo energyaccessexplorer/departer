@@ -40,6 +40,8 @@ var (
 	socket     string
 	tmpdir     string
 	script     string
+
+	COMMIT_SHA string
 )
 
 func _check(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +62,10 @@ func _check(w http.ResponseWriter, r *http.Request) {
 		"user":  c.user(),
 		"email": c.Email,
 	})
+}
+
+func _commit(w http.ResponseWriter, r *http.Request) {
+	fmt.Fprint(w, COMMIT_SHA)
 }
 
 func _build(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +166,7 @@ func main() {
 	routes := []srv.Route{
 		{Path: "/build", Roles: nil, Methods: H{"POST": _build}},
 		{Path: "/check", Roles: nil, Methods: H{"GET": _check}},
+		{Path: "/commit", Roles: nil, Methods: H{"GET": _commit}},
 	}
 
 	srv.Run(socket, routes, pubkeyfile)
