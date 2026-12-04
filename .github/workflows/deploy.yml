@@ -1,10 +1,10 @@
 # Runs the makefile's `deploy` target: rsync the source to eae-paver, then
 # stop, install and restart its systemd service over SSH.
-name: DEPLOY
+name: STAGING DEPLOY
 
 on:
   push:
-    branches: [ trunk ]
+    branches: [ staging ]
 
 jobs:
   deploy:
@@ -41,3 +41,10 @@ jobs:
         env:
           DEPARTER_SERVER: ${{ vars.PAVER_SERVER_USER }}@${{ vars.PAVER_SERVER_HOST }}
           DEPARTER_WORKSPACE: ${{ vars.DEPARTER_WORKSPACE }}
+
+      - name: Verify the deployed source and service match staging
+        run: |
+          expected=$(sha256sum main.go | cut -d' ' -f1)
+          actual=$(ssh ${{ vars.PAVER_SERVER_USER }}@${{ vars.PAVER_SERVER_HOST }}             "sha256sum ${{ vars.DEPARTER_WORKSPACE }}/main.go" | cut -d' ' -f1)
+          test "$actual" = "$expected"
+          ssh ${{ vars.PAVER_SERVER_USER }}@${{ vars.PAVER_SERVER_HOST }}             "systemctl is-active departer.service"
